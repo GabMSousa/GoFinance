@@ -668,7 +668,11 @@ def dashboard(request, purchase_form=None, period=None):
         'vr_receipt_required': financial_profile.receives_vr and not vr_receipt_exists(year, month),
         'vr_receipt_period': selected_vr_period,
         'vr_receipt_form': VRReceiptForm(initial={
-            'reference_month': form_receipt.date.replace(day=1) if form_receipt else add_months(selected_vr_period, -VR_COMPETENCE_LAG_MONTHS),
+            'reference_month': (
+                add_months(form_receipt.reference_month, -VR_COMPETENCE_LAG_MONTHS)
+                if form_receipt and form_receipt.reference_month
+                else add_months(selected_vr_period, -VR_COMPETENCE_LAG_MONTHS)
+            ),
             'amount': form_receipt.amount if form_receipt else None,
             'received_at': form_receipt.date if form_receipt else today,
         }),

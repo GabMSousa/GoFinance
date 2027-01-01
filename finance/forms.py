@@ -9,6 +9,7 @@ from django.contrib.auth.forms import AuthenticationForm, SetPasswordForm, UserC
 
 from .models import Category, CreditCardBill, CreditCardExpense, FinancialProfile, FixedExpense, Goal, Investment, InvestmentOperation, Person, Transaction, VRMovement
 from .ownership import get_current_user
+from .rules import VR_COMPETENCE_LAG_MONTHS
 from .services import add_months, ensure_default_categories, invoice_month_for_purchase, to_decimal, vr_balance_for_date
 
 RESPONSIBLE_CHOICES = (('SELF', 'Eu'), ('OTHER', 'Outro'))
@@ -678,7 +679,8 @@ class VRMovementForm(BootstrapModelForm):
 
 class VRReceiptForm(forms.Form):
     reference_month = forms.DateField(
-        label='Mês de recebimento',
+        label='Mês de competência',
+        help_text='O crédito será lançado no mês seguinte, conforme a regra do VR.',
         widget=forms.DateInput(format='%Y-%m', attrs={'type': 'month', 'class': 'form-control'}),
         input_formats=['%Y-%m', '%Y-%m-%d'],
     )
@@ -705,8 +707,13 @@ class VRReceiptForm(forms.Form):
         data = super().clean()
         period = data.get('reference_month')
         received_at = data.get('received_at')
-        if period and received_at and (period.year != received_at.year or period.month != received_at.month):
-            self.add_error('received_at', 'A data deve pertencer ao mês de recebimento informado.')
+        if period and received_at:
+            display_period = add_months(period, VR_COMPETENCE_LAG_MONTHS)
+            if (display_period.year != received_at.year or display_period.month != received_at.month):
+                self.add_error(
+                    'received_at',
+                    'A data deve pertencer ao mês seguinte à competência informada.',
+                )
         return data
 
 
