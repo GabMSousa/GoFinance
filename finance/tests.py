@@ -4,6 +4,7 @@ from uuid import uuid4
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
+from django.db.models import Sum
 from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth import get_user_model
@@ -1412,6 +1413,23 @@ class BalanceVrInvestmentTests(BaseFinanceTest):
         import_preview_rows(rows, date(2026, 10, 1))
         rows_again = preview_csv(content, date(2026, 10, 1))
         self.assertTrue(all(row['duplicate'] for row in rows_again))
+
+    def test_csv_import_reconciles_the_invoice_with_the_bank_file(self):
+        CreditCardExpense.objects.create(
+            date=date(2027, 1, 1), purchase_date=date(2027, 1, 1),
+            invoice_month=date(2027, 2, 1), description='Compra antiga',
+            amount=Decimal('50.00'), total_amount=Decimal('50.00'),
+            current_installment=1, total_installments=1,
+            category=self.food, person=self.me,
+        )
+        rows = preview_csv('date,title,amount\n2027-01-01,Compra atual,25.00\n')
+        from .importers import import_preview_rows
+        import_preview_rows(rows)
+        self.assertFalse(CreditCardExpense.objects.filter(description='Compra antiga').exists())
+        self.assertEqual(
+            CreditCardExpense.objects.filter(invoice_month=date(2027, 2, 1)).aggregate(total=Sum('amount'))['total'],
+            Decimal('25.00'),
+        )
 
     def test_santander_statement_with_preamble_imports_bank_movements(self):
         content = (

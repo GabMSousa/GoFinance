@@ -3,6 +3,7 @@ import hashlib
 import io
 import re
 import unicodedata
+from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -359,8 +360,13 @@ def preview_statement(content, filename=''):
 def import_preview_rows(rows, invoice_month=None, source_name='CSV'):
     category_map = {item.name: item for item in Category.objects.all()}
     for name in {row['category'] for row in rows}:
-        category_map.setdefault(name, Category.objects.get_or_create(name=name, defaults={'active': True})[0])
-    person, _ = Person.objects.get_or_create(name='Eu', defaults={'active': True})
+        if name not in category_map:
+            category_map[name] = Category.objects.filter(name=name).first()
+            if category_map[name] is None:
+                category_map[name] = Category.objects.create(name=name, active=True)
+    person = Person.objects.filter(name='Eu').first()
+    if person is None:
+        person = Person.objects.create(name='Eu', active=True)
     created = skipped = 0
     for row in rows:
         if row.get('record_type') == 'transaction':
@@ -370,7 +376,9 @@ def import_preview_rows(rows, invoice_month=None, source_name='CSV'):
             if row.get('duplicate') or any(normalize(item.description) == normalize(row['description']) for item in matching):
                 skipped += 1
                 continue
-            person = Person.objects.get_or_create(name='Eu', defaults={'active': True})[0]
+            person = Person.objects.filter(name='Eu').first()
+            if person is None:
+                person = Person.objects.create(name='Eu', active=True)
             Transaction.objects.create(
                 date=purchase_date, description=row['description'], category=category_map.get(row['category']),
                 type=row['type'], payment_method=row['payment_method'], amount=amount,
@@ -422,4 +430,45 @@ def import_preview_rows(rows, invoice_month=None, source_name='CSV'):
         CreditCardExpense.objects.filter(pk=expense.pk).update(invoice_month=row_invoice_month)
         sync_card_vr(expense)
         created += 1
+
+    # A fatura importada é a fonte da verdade da competência. Depois de
+    # importar, remova lançamentos antigos que não aparecem no arquivo,
+    # inclusive compras cadastradas manualmente, para que o total fique igual
+    # ao banco. A proteção de fatura paga é feita antes desta função.
+    card_rows = [row for row in rows if row.get('record_type') != 'transaction']
+    invoice_months = {
+        date.fromisoformat(row['invoice_month']) if row.get('invoice_month')
+        else invoice_month_for_purchase(date.fromisoformat(row['purchase_date']))
+        for row in card_rows
+    }
+    for target_month in invoice_months:
+        expected = Counter()
+        for row in card_rows:
+            row_month = date.fromisoformat(row['invoice_month']) if row.get('invoice_month') else invoice_month_for_purchase(date.fromisoformat(row['purchase_date']))
+            if row_month != target_month:
+                continue
+            purchase_date = date.fromisoformat(row['purchase_date'])
+            vr_amount = Decimal(row.get('vr_amount') or '0.00')
+            expected[(
+                purchase_date,
+                normalize(row['description']),
+                (Decimal(row['amount']) - vr_amount).quantize(Decimal('0.01')),
+                int(row['current_installment']),
+                int(row['total_installments']),
+            )] += 1
+
+        kept = Counter()
+        existing_items = CreditCardExpense.objects.filter(invoice_month=target_month).order_by('id')
+        for item in existing_items:
+            key = (
+                item.purchase_date or item.date,
+                normalize(item.description),
+                Decimal(item.amount).quantize(Decimal('0.01')),
+                int(item.current_installment or 1),
+                int(item.total_installments or 1),
+            )
+            if kept[key] < expected[key]:
+                kept[key] += 1
+            else:
+                item.delete()
     return created, skipped
