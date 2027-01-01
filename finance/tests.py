@@ -324,7 +324,7 @@ class VRTests(BaseFinanceTest):
         self.assertContains(response, 'Recebimento mensal do VR')
 
         payload = {
-            'reference_month': '2026-09', 'amount': '475,00', 'received_at': '2026-10-01',
+            'reference_month': '2026-09', 'amount': '475,00', 'received_at': '2026-09-01',
         }
         response = self.client.post(reverse('finance:vr_receipt_create'), payload)
         self.assertRedirects(response, f'{reverse("finance:dashboard")}?year=2026&month=10')
@@ -342,11 +342,11 @@ class VRTests(BaseFinanceTest):
             movement_type=VRMovement.Type.CREDIT, reference_month=date(2026, 10, 1),
         ).count(), 1)
 
-    def test_vr_receipt_form_uses_the_following_month_for_received_date(self):
+    def test_vr_receipt_form_uses_the_receipt_month_for_received_date(self):
         form = VRReceiptForm({
             'reference_month': '2026-12',
             'amount': '550,00',
-            'received_at': '2027-01-01',
+            'received_at': '2026-12-01',
         })
         self.assertTrue(form.is_valid(), form.errors)
 

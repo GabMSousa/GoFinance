@@ -679,8 +679,8 @@ class VRMovementForm(BootstrapModelForm):
 
 class VRReceiptForm(forms.Form):
     reference_month = forms.DateField(
-        label='Mês de competência',
-        help_text='O crédito será lançado no mês seguinte, conforme a regra do VR.',
+        label='Mês do recebimento',
+        help_text='O crédito será lançado na competência do mês seguinte.',
         widget=forms.DateInput(format='%Y-%m', attrs={'type': 'month', 'class': 'form-control'}),
         input_formats=['%Y-%m', '%Y-%m-%d'],
     )
@@ -707,13 +707,11 @@ class VRReceiptForm(forms.Form):
         data = super().clean()
         period = data.get('reference_month')
         received_at = data.get('received_at')
-        if period and received_at:
-            display_period = add_months(period, VR_COMPETENCE_LAG_MONTHS)
-            if (display_period.year != received_at.year or display_period.month != received_at.month):
-                self.add_error(
-                    'received_at',
-                    'A data deve pertencer ao mês seguinte à competência informada.',
-                )
+        if period and received_at and (period.year != received_at.year or period.month != received_at.month):
+            self.add_error(
+                'received_at',
+                'A data deve pertencer ao mês do recebimento informado.',
+            )
         return data
 
 
