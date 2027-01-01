@@ -697,7 +697,7 @@ class VRMovement(UserOwnedModel):
 
     def save(self, *args, **kwargs):
         from .rules import vr_reference_month
-        if self.movement_type == self.Type.CREDIT and self.date:
+        if self.movement_type == self.Type.CREDIT and self.date and not self.reference_month:
             self.reference_month = vr_reference_month(self.date)
         return super().save(*args, **kwargs)
 
